@@ -1,13 +1,16 @@
 /* Ludum · /me/sign-up/, /me/sign-in/ and /me/recover/ -- the account pages, printed as tickets on the pass's stock (Ludum
- * Profile, owner 2026-10-22; 1830Juno §19). The page is `[data-ludum-auth="sign-up" | "sign-in" | "recover"]`.
+ * Profile, owner 2026-10-22; 1830Juno §19; v1.9, owner 2026-11-27, §23). The page is `[data-ludum-auth="sign-up" |
+ * "sign-in" | "recover"]`.
  *
- *   Create account   four numbered steps: 1 Player Name (checked as it is typed), 2 Password, 3 the Authorization Wallet
- *                    in the black key field (Connect Keplr, then Approve signature: a signature, never a transaction), 4
- *                    Create account -- a separate act, red only once the wallet is authorized.
- *   Sign in          Sign in with Keplr first (the wallet identifies the account; one signature); Sign in with password
- *                    a press below it (the Player Name and password).
+ *   Create account   four numbered steps: 1 Player Name (checked as it is typed), 2 Password, 3 a Keplr wallet --
+ *                    OPTIONAL (v1.9: an account is the Player Name and a password) -- in the black key field (Connect
+ *                    Keplr, then Approve signature: a signature, never a transaction), 4 Create account, red once the
+ *                    name and password are ready. Without a wallet the page says plainly that a forgotten password can't
+ *                    be reset until one is added (from Account).
+ *   Sign in          v1.9: the Player Name and password first; Sign in with Keplr below it, for an account with a wallet.
  *   Reset password   the Authorization Wallet approves (no name typed: the wallet decides which account); then the new
- *                    password; then Set new password. Other browsers signed in to the account are signed out.
+ *                    password; then Set new password. Other browsers signed in to the account are signed out. Only an
+ *                    account with a wallet can.
  *
  * One account and one session for Ludum and Play. A password is read once from its field, sent in one request body and
  * the field is emptied; nothing is stored. Every Keplr text is checked by LudumAuth before Keplr is asked. After signing
@@ -54,7 +57,11 @@
   function stubCopy(label, children) { return el('div', null, [el('p', { class: 'ld-stubcopy__label', text: label })].concat(children)); }
   function note(text) { return el('p', { class: 'ld-stubcopy__note', text: text }); }
   function after(text) { return el('p', { class: 'ld-ticket__after', text: text }); }
-  var FUTURE = 'Future sign-ins only require your authorized Keplr wallet and a verification signature.';
+  /* v1.9 (owner, 2026-11-27): the Player Name and password sign in; a Keplr wallet is optional. */
+  var FUTURE = 'Sign in with your Player Name and password. A Keplr wallet is optional: it lets you sign in with Keplr and reset a forgotten password.';
+  var FUTURE_WALLET = 'Sign in with your Player Name and password, or with your Keplr wallet.';
+  var FUTURE_NO_WALLET = 'Sign in with your Player Name and password. Without a wallet, a forgotten password can’t be reset: add one any time from Account.';
+  var NO_WALLET_RISK = 'Without a wallet, a forgotten password can’t be reset. You can add one later from Account.';
 
   function mountTicket(slot, made, afterText) {
     slot.textContent = '';
@@ -78,28 +85,28 @@
 
   function signIn(slot, dest, search) {
     var G = window.LudumGov;
-    var lede = el('p', { class: 'ld-key__lede', text: 'Sign in with your Authorization Wallet: Keplr asks for one verification signature. It is free and is not a transaction.' });
-    var extra = el('div');
-    var keplrBtn = el('button', { class: 'ld-btn ld-btn--red ld-btn--l', type: 'button' }, ['Sign in with Keplr', ARROW()]);
-    var acts = el('div', { class: 'ld-key__acts' }, [keplrBtn]);
-    var say = el('p', { class: 'ld-say', role: 'status', 'aria-live': 'polite' });
-    var band = el('div', { class: 'ld-signin__key', 'data-theme': 'press' }, [lede, extra, acts, say]);
-
+    /* v1.9 (owner, 2026-11-27): the Player Name and password first -- every account has them. */
     var nameIn = T.input('si-n', { autocomplete: 'username', field: 'name' });
     var passIn = T.input('si-p', { type: 'password', autocomplete: 'current-password', field: 'password' });
     var formError = el('p', { class: 'ld-formerror', id: 'si-err', role: 'alert', tabindex: '-1', hidden: true });
     var nameField = el('div', { class: 'ld-tfield' }, [el('label', { for: 'si-n', text: 'Player Name' }), nameIn]);
     var passField = el('div', { class: 'ld-tfield' }, [el('label', { for: 'si-p', text: 'Password' }), el('div', { class: 'ld-step__row' }, [passIn, T.reveal(passIn)])]);
-    var submit = el('button', { class: 'ld-btn ld-btn--secondary', type: 'submit' }, ['Sign in', ARROW()]);
-    var panel = el('div', { class: 'ld-alt__panel', id: 'si-alt', hidden: true }, [formError, nameField, passField, el('div', { class: 'ld-alt__acts' }, [submit]),
-      el('p', { class: 'ld-alt__note' }, ['Forgot your password? ', el('a', { class: 'ld-link', href: '/me/recover/' + carried(search) }, ['Reset it with Keplr ', ARROW()])])]);
-    var toggle = el('button', { class: 'ld-alt__toggle', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'si-alt' }, [P.svg(P.PLUS), el('span', { text: 'Sign in with password' })]);
-    function openPassword(open) { toggle.setAttribute('aria-expanded', open ? 'true' : 'false'); panel.hidden = !open; if (open) nameIn.focus(); }
-    toggle.addEventListener('click', function () { openPassword(toggle.getAttribute('aria-expanded') !== 'true'); });
+    var submit = el('button', { class: 'ld-btn ld-btn--red ld-btn--l', type: 'submit' }, ['Sign in', ARROW()]);
+    var panel = el('div', { class: 'ld-alt__panel ld-signin__password', id: 'si-pw' }, [formError, nameField, passField, el('div', { class: 'ld-alt__acts' }, [submit]),
+      el('p', { class: 'ld-alt__note' }, ['Forgot your password? ', el('a', { class: 'ld-link', href: '/me/recover/' + carried(search) }, ['Reset it with Keplr ', ARROW()]), ' Only an account with a Keplr wallet can be reset.'])]);
+    function openPassword() { nameIn.focus(); }
+
+    /* Then Sign in with Keplr, for an account that has a wallet (given at creation, or added from Account). */
+    var lede = el('p', { class: 'ld-key__lede', text: 'Added a Keplr wallet to your account? Sign in with it instead: Keplr asks for one verification signature. It is free and is not a transaction.' });
+    var extra = el('div');
+    var keplrBtn = el('button', { class: 'ld-btn ld-btn--yellow', type: 'button' }, ['Sign in with Keplr', ARROW()]);
+    var acts = el('div', { class: 'ld-key__acts' }, [keplrBtn]);
+    var say = el('p', { class: 'ld-say', role: 'status', 'aria-live': 'polite' });
+    var band = el('div', { class: 'ld-signin__key', 'data-theme': 'press' }, [lede, extra, acts, say]);
 
     var made = ticket({
       form: true, id: 'tk-signin', title: 'Sign in',
-      main: [band, el('div', { class: 'ld-alt' }, [toggle, panel])],
+      main: [el('div', { class: 'ld-alt' }, [panel]), band],
       stubCopy: true,
       stub: [stubCopy('New to Ludum?', [el('a', { class: 'ld-btn ld-btn--secondary', href: '/me/sign-up/' + carried(search) }, ['Create account ', ARROW()]), note('One account for Ludum and play.netadao.org.')]),
         stubCopy('Staying signed in', [note('Once you’re in, this browser stays signed in. You won’t be asked for a signature on every page.')])]
@@ -107,7 +114,7 @@
     mountTicket(slot, made, null);
 
     function retryButton() {
-      var again = el('button', { class: 'ld-btn ld-btn--red ld-btn--l', type: 'button' }, ['Try again', ARROW()]);
+      var again = el('button', { class: 'ld-btn ld-btn--yellow', type: 'button' }, ['Try again', ARROW()]);
       again.addEventListener('click', run);
       return again;
     }
@@ -118,7 +125,7 @@
       if (!keplrHere()) {
         var withPassword = el('button', { class: 'ld-btn ld-btn--yellow', type: 'button', text: 'Sign in with password' });
         withPassword.addEventListener('click', function () { openPassword(true); });
-        trouble('Keplr isn’t in this browser', 'Install the Keplr extension, or on a phone open this page in the Keplr app’s browser. You can also sign in with your password.', [T.getKeplr(), withPassword]);
+        trouble('Keplr isn’t in this browser', 'Install the Keplr extension, or on a phone open this page in the Keplr app’s browser. Or sign in with your Player Name and password above.', [T.getKeplr(), withPassword]);
         return;
       }
       acts.textContent = ''; acts.appendChild(keplrBtn);
@@ -137,7 +144,7 @@
         var k = A.keplrProblem(e, G);
         if (e && e.error === 'wallet-not-authorized') {
           var shown = extra.querySelector('.ld-key__wallet');
-          trouble('This wallet isn’t authorized', 'No Ludum account signs in with this wallet. You’re not signed in. In Keplr, switch to your Authorization Wallet and try again, or create an account.', [retryButton()]);
+          trouble('This wallet isn’t authorized', 'No Ludum account signs in with this wallet. You’re not signed in. In Keplr, switch to your Authorization Wallet and try again, or sign in with your Player Name and password above.', [retryButton()]);
           if (shown) extra.insertBefore(shown, extra.firstChild);
           return;
         }
@@ -154,7 +161,6 @@
     }
     made.node.addEventListener('submit', function (ev) {
       ev.preventDefault();
-      if (panel.hidden) { openPassword(true); return; }
       if (T.isWaiting(submit)) return;
       formError.hidden = true; fieldsInvalid(false);
       var name = nameIn.value.trim();
@@ -170,6 +176,7 @@
         formError.focus();
       });
     });
+    nameIn.focus();
   }
 
   /* ==================================================================== Already signed in */
@@ -206,22 +213,22 @@
     var passIn = T.input('su-p', { type: 'password', autocomplete: 'new-password', field: 'password', attrs: { minlength: String(A.PASSWORD_MIN), required: '', 'aria-describedby': 'su-p-note' } });
     var s2 = T.step(2, { label: 'Password', labelFor: 'su-p', errorId: 'su-p-err' });
     s2.body.appendChild(el('div', { class: 'ld-step__row' }, [passIn, T.reveal(passIn)]));
-    s2.body.appendChild(el('p', { class: 'ld-step__note', id: 'su-p-note', text: 'Used to authorize a new wallet or as an alternative way to sign in. At least ' + A.PASSWORD_MIN + ' characters.' }));
+    s2.body.appendChild(el('p', { class: 'ld-step__note', id: 'su-p-note', text: 'Signs you in with your Player Name, and authorizes adding or changing a wallet. At least ' + A.PASSWORD_MIN + ' characters.' }));
 
-    /* Step 3: the key field */
-    var s3 = T.step(3, { label: 'Authorization wallet' });
+    /* Step 3: the key field -- v1.9 (owner, 2026-11-27): OPTIONAL. */
+    var s3 = T.step(3, { label: 'Keplr wallet (optional)' });
     var s3Wallet = el('div');
-    var s3Lede = el('p', { class: 'ld-key__lede', text: 'Connect Keplr, then approve a signature that authorizes this wallet for your account.' });
+    var s3Lede = el('p', { class: 'ld-key__lede', text: 'Optional. A Keplr wallet lets you sign in with Keplr and reset a forgotten password. Connect Keplr, then approve a signature that authorizes this wallet for your account. You can also add one later from Account.' });
     var s3Extra = el('div');
     var keyBtn = el('button', { class: 'ld-btn ld-btn--yellow', type: 'button', text: 'Connect Keplr' });
     var s3Acts = el('div', { class: 'ld-key__acts' }, [keyBtn]);
     var s3Say = el('p', { class: 'ld-say', role: 'status', 'aria-live': 'polite' });
     [s3Wallet, s3Lede, s3Extra, s3Acts, s3Say].forEach(function (n) { s3.body.appendChild(n); });
-    s3.set('todo', { text: 'Not connected' });
+    s3.set('todo', { text: 'Optional' });
 
     /* Step 4 */
     var go = el('button', { class: 'ld-btn ld-btn--red ld-btn--l ld-btn--block', type: 'submit', 'aria-disabled': 'true', 'aria-describedby': 'su-why', text: 'Create account' });
-    var why = el('p', { class: 'ld-go__why', id: 'su-why', text: 'Complete steps 1 to 3 first.' });
+    var why = el('p', { class: 'ld-go__why', id: 'su-why', text: 'Complete steps 1 and 2 first.' });
     var s4 = T.step(4, { label: 'Create account', errorId: 'su-go-err', errorRole: 'alert' });
     s4.body.appendChild(go);
     s4.body.appendChild(why);
@@ -237,16 +244,23 @@
     function nameReady() { return state.available && state.name === nameIn.value.trim(); }
     function passwordReady() { return !A.passwordProblem(passIn.value); }
     function authorized() { return state.proof !== null && state.proofName === nameIn.value.trim() && !A.expired(state.proof); }
+    /* v1.9: the name and password are enough; the wallet, when authorized, comes with them. The sentence under the button
+       says which account is about to be made. */
     function refreshGo() {
-      if (authorized() && nameReady() && passwordReady()) {
+      if (nameReady() && passwordReady()) {
         go.removeAttribute('aria-disabled');
         go.textContent = 'Create account'; go.appendChild(ARROW());
-        why.textContent = ''; why.appendChild(document.createTextNode('Creates ')); why.appendChild(el('b', { text: state.name })); why.appendChild(document.createTextNode(' and signs you in on Ludum and play.netadao.org.'));
+        why.textContent = ''; why.appendChild(document.createTextNode('Creates ')); why.appendChild(el('b', { text: state.name }));
+        if (authorized()) why.appendChild(document.createTextNode(' with this Keplr wallet, and signs you in on Ludum and play.netadao.org.'));
+        else {
+          why.appendChild(document.createTextNode(' and signs you in on Ludum and play.netadao.org. '));
+          why.appendChild(document.createTextNode(state.wallet ? 'The connected wallet is not included unless you approve its signature (step 3). ' + NO_WALLET_RISK : NO_WALLET_RISK));
+        }
         s4.set('active');
       } else {
         go.setAttribute('aria-disabled', 'true');
         go.textContent = 'Create account';
-        why.textContent = nameReady() && passwordReady() ? 'Authorize your wallet first (step 3).' : 'Complete steps 1 to 3 first.';
+        why.textContent = 'Complete steps 1 and 2 first.';
         s4.set('todo');
       }
     }
@@ -330,6 +344,7 @@
         state.wallet = w.address;
         showWallet();
         keyState(['Now approve a signature that authorizes this wallet for ', el('b', { text: nameIn.value.trim() || 'your account' }), '.'], 'Approve signature', { state: 'active', st: { text: 'Connected' } });
+        refreshGo();
         keyBtn.focus();
       }, function (e) {
         T.idle(keyBtn); s3Say.textContent = '';
@@ -372,21 +387,24 @@
       if (state.wallet === null || keyBtn.textContent.indexOf('Connect') === 0) connect(); else approve();
     });
 
-    /* Step 4: create, with the held signature. */
+    /* Step 4: create -- with the held signature when the wallet was authorized, otherwise with no wallet (v1.9). */
     made.node.addEventListener('submit', function (ev) {
       ev.preventDefault();
       if (T.isWaiting(go) && go.getAttribute('aria-busy') === 'true') return;
       var name = nameIn.value.trim();
       if (!nameReady()) { if (!name) nameError('Required', A.sentence({ error: 'bad-name' }, 'create')); nameIn.focus(); return; }
       if (!passwordReady()) { passIn.setAttribute('aria-invalid', 'true'); s2.set('error', { text: 'Too short', kind: 'bad' }).error('A password is at least ' + A.PASSWORD_MIN + ' characters.'); passIn.focus(); return; }
+      /* A signature the player approved but let expire is re-asked for, never silently dropped (they meant to include it). */
       if (state.proof !== null && A.expired(state.proof)) { dropProof('expired'); keyBtn.focus(); return; }
-      if (!authorized()) { (s3Acts.querySelector('button') || keyBtn).focus(); return; }
+      var proof = authorized() ? state.proof : null;
+      var withWallet = proof !== null;
+      var walletShown = withWallet ? proof.wallet : null;
       var password = passIn.value;
       T.busy(go, 'Creating account');
       s4.error('');
       var status = el('p', { class: 'ld-say', role: 'status', text: 'Creating your account.' });
       s4.body.appendChild(status);
-      A.finishCreate(S, { name: name, password: password, proof: state.proof }).then(function () {
+      A.finishCreate(S, { name: name, password: password, proof: proof }).then(function () {
         passIn.value = '';
         var since = new Date();
         var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -395,11 +413,11 @@
           name: name, status: 'Account created', lede: 'Account created. You’re signed in on Ludum and play.netadao.org.',
           acts: [el('a', { class: 'ld-btn ld-btn--red ld-btn--l', href: dest === '/me/' || dest.indexOf('/') === 0 ? '/me/' : dest }, [dest.indexOf(S.PLAY_ORIGIN) === 0 ? 'Back to Play ' : 'Go to your profile ', ARROW()]),
             el('a', { class: 'ld-play ld-play--s', href: 'https://play.netadao.org', 'aria-label': 'Play, on play.netadao.org' }, [el('span', { class: 'ld-play__word', text: 'Play' }), P.svg('<svg class="ld-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 18 18 6M8 6h10v10"/></svg>')])],
-          next: FUTURE,
+          next: withWallet ? FUTURE_WALLET : FUTURE_NO_WALLET,
           stub: [el('div', { class: 'ld-key', 'data-theme': 'press' }, [el('dl', { class: 'ld-issued' }, [
             el('div', null, [el('dt', { text: 'Player Name' }), el('dd', { class: 'is-name', text: name })]),
-            el('div', null, [el('dt', { text: 'Authorization Wallet' }), el('dd', { title: state.wallet, text: A.short(state.wallet) })]),
-            el('div', null, [el('dt', { text: 'Sign in with' }), el('dd', { text: 'Keplr, or your password' })]),
+            el('div', null, [el('dt', { text: 'Authorization Wallet' }), withWallet ? el('dd', { title: walletShown, text: A.short(walletShown) }) : el('dd', { text: 'None yet — add one from Account' })]),
+            el('div', null, [el('dt', { text: 'Sign in with' }), el('dd', { text: withWallet ? 'Your password, or Keplr' : 'Your password' })]),
             el('div', null, [el('dt', { text: 'Member since' }), el('dd', { text: months[since.getUTCMonth()] + ' ' + since.getUTCFullYear() })])
           ])])]
         });
@@ -407,7 +425,13 @@
         T.idle(go);
         if (status.parentNode) status.parentNode.removeChild(status);
         var code = e && e.error;
-        if (code === 'display-name-taken' || code === 'name-taken' || code === 'name-not-allowed' || code === 'bad-name') { state.available = false; dropProof(null); nameError(code === 'name-not-allowed' ? 'Not allowed' : code === 'bad-name' ? 'Not a name' : 'Taken', A.sentence(e, 'create')); s3.set('active', { text: 'Sign again', kind: 'bad' }); keyState('', 'Approve signature'); nameIn.focus(); refreshGo(); return; }
+        if (code === 'display-name-taken' || code === 'name-taken' || code === 'name-not-allowed' || code === 'bad-name') {
+          state.available = false;
+          nameError(code === 'name-not-allowed' ? 'Not allowed' : code === 'bad-name' ? 'Not a name' : 'Taken', A.sentence(e, 'create'));
+          /* The signature named the refused name: the wallet, if one was being added, must sign again for the next. */
+          if (withWallet) { dropProof(null); s3.set('active', { text: 'Sign again', kind: 'bad' }); keyState('', 'Approve signature'); }
+          nameIn.focus(); refreshGo(); return;
+        }
         if (code === 'bad-password') { s2.set('error', { text: 'Too short', kind: 'bad' }).error(A.sentence(e, 'create')); passIn.focus(); return; }
         if (code === 'wallet-unavailable') {
           dropProof(null);
@@ -419,8 +443,10 @@
           keyBtn.focus();
           return;
         }
-        if ((e && e.why === 'expired') || code === 'authorization-invalid' || code === 'authorization-used') { dropProof('expired'); keyBtn.focus(); return; }
+        if (withWallet && ((e && e.why === 'expired') || code === 'authorization-invalid' || code === 'authorization-used')) { dropProof('expired'); keyBtn.focus(); return; }
         if (code === 'already-profiled') { window.location.reload(); return; }
+        /* A server from before v1.9 refuses a create with no signature: say so in words a player can act on. */
+        if (!withWallet && (code === 'authorization-invalid' || code === 'bad-request')) { s4.error('Accounts without a Keplr wallet can’t be made just yet. Add a wallet in step 3, or try again later. Nothing was created.'); return; }
         s4.error(A.sentence(e, 'create') + ' Nothing was created.');
       });
     });
@@ -446,7 +472,7 @@
     var passIn = T.input('rp-p', { type: 'password', autocomplete: 'new-password', field: 'password', attrs: { minlength: String(A.PASSWORD_MIN), 'aria-describedby': 'rp-note' } });
     var s2 = T.step(2, { label: 'New password', labelFor: 'rp-p', errorId: 'rp-err' });
     s2.body.appendChild(el('div', { class: 'ld-step__row' }, [passIn, T.reveal(passIn)]));
-    s2.body.appendChild(el('p', { class: 'ld-step__note', id: 'rp-note', text: 'At least ' + A.PASSWORD_MIN + ' characters. Used to authorize a new wallet or as an alternative way to sign in.' }));
+    s2.body.appendChild(el('p', { class: 'ld-step__note', id: 'rp-note', text: 'At least ' + A.PASSWORD_MIN + ' characters. Signs you in with your Player Name, and authorizes adding or changing a wallet.' }));
 
     var set = el('button', { class: 'ld-btn ld-btn--red ld-btn--l', type: 'submit', 'aria-disabled': 'true', 'aria-describedby': 'rp-why', text: 'Set new password' });
     var why = el('p', { class: 'ld-go__why', id: 'rp-why', text: 'Approve with your wallet first (step 1).' });
@@ -460,6 +486,8 @@
       main: [el('div', { class: 'ld-key', 'data-theme': 'press' }, [s1.node]), el('div', { class: 'ld-steplist' }, [s2.node, s3.node])],
       stubCopy: true,
       stub: [stubCopy('Which account?', [note('The wallet decides. Keplr’s message names no account; the account’s name appears once the new password is set.')]),
+        /* v1.9 (owner, 2026-11-27): the wallet is optional, and only it resets a password. */
+        stubCopy('No Keplr wallet?', [note('Only an account with a Keplr wallet can reset its password here. Signed in, you can add one from Account.')]),
         stubCopy('Afterwards', [note('You’re signed in here, and other browsers signed in to the account are signed out.')])]
     });
     mountTicket(slot, made, null);

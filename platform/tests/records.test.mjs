@@ -237,6 +237,23 @@ test("Your account (v1.6): four rows -- the Player Name (no change by the player
   assert.match(src, /released it less than 24 hours ago/, "wallet exclusivity's cooldown, named");
 });
 
+test("Your account (v1.9, owner 2026-11-27): the wallet row is Add wallet without one -- saying what going without costs -- and Change wallet with one", () => {
+  const { window } = load(["records.js", "pass.js", "ticket.js", "account-page.js"]);
+  const A = window.LudumAccountPage;
+  const none = A.walletRowOf(null);
+  eq([none.value, none.action], ["None yet", "Add wallet"]);
+  assert.match(none.note, /^Optional\. /);
+  assert.match(none.note, /without one, a forgotten password can’t be reset/);
+  const some = A.walletRowOf({ address: "juno1q8dk3lmn2p4r6t8v0x2z4b6d8f0h2j4lx7q2k", short: "juno1q8dk…x7q2k", since: "14 Oct 2026" });
+  eq([some.value, some.action], ["juno1q8dk…x7q2k", "Change wallet"]);
+  assert.match(some.note, /Set 14 Oct 2026\. Changing it needs your password, this wallet’s approval and the new wallet’s acceptance\./);
+  const src = readFileSync(resolve(JS, "account-page.js"), "utf8");
+  assert.match(src, /Nothing changes until the wallet approves\./, "Add wallet: nothing changes before the signature");
+  assert.match(src, /A\.addWallet\(session, G, \{ account: name \}/, "the ADD text is checked by LudumAuth before Keplr signs");
+  /* Without a wallet, Change password offers the password only (no Keplr option it could not satisfy). */
+  assert.match(src, /wallet \? \[el\('div', \{ class: 'ld-or'/);
+});
+
 test("§17 a game's playing time: from the deal to its last moment, in days, hours and minutes -- never estimated", () => {
   const { window: { LudumRecords: R } } = load(["records.js"]);
   const at = (h, m = 0, d = 0) => new Date(Date.UTC(2026, 9, 12 + d, h, m)).toISOString();

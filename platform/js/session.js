@@ -36,6 +36,8 @@
  * v1.3 (1830Juno §16): "profile" (the account's own Credits, Lifetime Earnings, Skill Ratings and games played) and
  * "player" (anyone's public profile, by display name); auth actions "wallet-challenge" and "wallet-replace" (Change
  * Authorization Wallet, here on Ludum).
+ * v1.9 (1830Juno §23): auth actions "wallet-add-challenge" and "wallet-add" ("Add wallet": an account made without an
+ * Authorization Wallet designates one).
  * Their extra error codes: "conflict" (409, with `detail`) and "reauth-required" (403, with `confirmUrl`).
  *
  * Every call is exactly the §2.1 fetch: POST, mode "cors", credentials "include", cache "no-store", redirect "error",
@@ -54,7 +56,9 @@
     /* LUDUM RESULT REVIEW: a player's own appeals, one appeal, and the Appeals staff's work */
     'appeals-mine', 'appeal-case', 'appeals-queue', 'appeal-note', 'appeal-propose', 'appeal-dao'];
   var RETURN_PATH = /^\/[a-z0-9\/_-]{0,128}$/;
-  var AUTH_ACTIONS = ['start', 'sign-in', 'authorization', 'create', 'recover', 'confirm', 'sign-out', 'password', 'wallet-challenge', 'wallet-replace', 'keplr-sign-in', 'wallet-approve', 'sign-out-others'];
+  var AUTH_ACTIONS = ['start', 'sign-in', 'authorization', 'create', 'recover', 'confirm', 'sign-out', 'password', 'wallet-challenge', 'wallet-replace', 'keplr-sign-in', 'wallet-approve', 'sign-out-others',
+    /* v1.9 (1830Juno §23, owner 2026-11-27): "Add wallet" for an account made without one */
+    'wallet-add-challenge', 'wallet-add'];
 
   function ApiError(status, error, detail, extra) {
     this.name = 'LudumApiError';

@@ -1,10 +1,13 @@
-/* Ludum · LudumAuth -- Ludum's own account actions (1830Juno docs/ludum/LUDUM_PLATFORM_ARCHITECTURE.md §15, §19; the
- * owner's final authentication policy, 2026-10-22):
+/* Ludum · LudumAuth -- Ludum's own account actions (1830Juno docs/ludum/LUDUM_PLATFORM_ARCHITECTURE.md §15, §19, §23;
+ * the owner's authentication policy, 2026-10-22, as changed 2026-11-27 -- v1.9):
  *   - ONE Player Name, for signing in and for everything other players see (players can't change it; Ludum staff may);
- *   - Sign in with Keplr is primary (the Authorization Wallet approves one SIGN-IN signature); the Player Name and
- *     password are the alternative;
- *   - a forgotten password is reset with the Authorization Wallet alone (the wallet identifies the account);
- *   - a password change is confirmed with the current password OR a Keplr signature;
+ *   - v1.9: an account is the Player Name and a password; the Authorization Wallet (Keplr) is OPTIONAL -- given at
+ *     creation, added later from Account ("Add wallet": the password, then the new wallet's ADD signature), or when a
+ *     license needs a wallet;
+ *   - signing in is the Player Name and password; Sign in with Keplr is the alternative for an account with a wallet;
+ *   - a forgotten password is reset with the Authorization Wallet alone (the wallet identifies the account) -- so only
+ *     an account that has one can reset it;
+ *   - a password change is confirmed with the current password OR (with a wallet) a Keplr signature;
  *   - Change wallet: the password, then the CURRENT wallet's approval, then the NEW wallet's acceptance.
  *
  * ONE account database and ONE session for Ludum and Play: every action here is `LudumSession.auth(...)`, served by
@@ -23,7 +26,10 @@
  *   LudumAuth.nameCheck(S, name)                the server's availability answer
  *   LudumAuth.signIn(S, {name, password})       start a session if needed, then sign in with the password
  *   LudumAuth.signInWithKeplr(S, G, step)       connect, SIGN-IN text, check, sign, sign in
- *   LudumAuth.authorizeCreate(S, G, {name}, step) / finishCreate(S, {name, password, proof})
+ *   LudumAuth.authorizeCreate(S, G, {name}, step) / finishCreate(S, {name, password, proof})   v1.9: proof null --
+ *                                               an account with no Authorization Wallet
+ *   LudumAuth.addWallet(S, G, {account}, step)  v1.9 "Add wallet" (after "Confirm it's you"): the ADD text checked,
+ *                                               signed and sent
  *   LudumAuth.authorizeReset(S, G, step) / finishReset(S, {proof, newPassword})          (signed out, by the wallet)
  *   LudumAuth.confirm(S, password)              "Confirm it's you" (the password checked; the five-minute window)
  *   LudumAuth.changePassword(S, {currentPassword, newPassword})
@@ -50,7 +56,9 @@
     'REPLACE-RELEASE': "approve replacing this account's Authorization Wallet with the wallet that accepts next.",
     /* v1.7 (owner, 2026-10-23): a privileged staff action, confirmed by the staff member's own Authorization Wallet --
        its text carries `Action` and `Action digest` after `Purpose` (Play's profileAuthorizationV1.ts, line for line). */
-    'STAFF-CONFIRM': "confirm this staff action with this account's Authorization Wallet."
+    'STAFF-CONFIRM': "confirm this staff action with this account's Authorization Wallet.",
+    /* v1.9 (owner, 2026-11-27): an account with NO Authorization Wallet designates one (Play's profileAuthorizationV1.ts). */
+    ADD: 'make this wallet the Authorization Wallet of this account.'
   };
   var HEX_64 = /^[0-9a-f]{64}$/;
   /** v1.7: each confirmable staff route's fields, in canonical order (Play's server/src/ludum/staffConfirm.ts). */
@@ -76,7 +84,7 @@
     return points.every(function (p) { var c = p.codePointAt(0); return !(c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029); });
   }
   function signerFor(f) {
-    if (f.purpose === 'CREATE' || f.purpose === 'RECOVER' || f.purpose === 'SIGN-IN' || f.purpose === 'REPLACE-RELEASE' || f.purpose === 'STAFF-CONFIRM') return f.replaces === null ? f.authorizationWallet : null;
+    if (f.purpose === 'CREATE' || f.purpose === 'RECOVER' || f.purpose === 'SIGN-IN' || f.purpose === 'REPLACE-RELEASE' || f.purpose === 'STAFF-CONFIRM' || f.purpose === 'ADD') return f.replaces === null ? f.authorizationWallet : null;
     if (f.replaces === null || f.replaces === f.authorizationWallet) return null;
     return f.purpose === 'REPLACE-APPROVE' ? f.replaces : f.purpose === 'REPLACE-ACCEPT' ? f.authorizationWallet : null;
   }
@@ -253,6 +261,7 @@
       case 'reauth-required': return 'Confirm your password again: the confirmation lasts five minutes.';
       case 'same-wallet': return 'That is already your Authorization Wallet. In Keplr, switch to the wallet you want to use.';
       case 'stale': return 'Your Authorization Wallet changed in the meantime. Nothing was changed. Start again.';
+      case 'has-authorization-wallet': return 'This account already has an Authorization Wallet. To use another one, change it instead.';
       case 'bad-request':
         if (context === 'sign-in') return sentence({ error: 'invalid-credential' }, context);
         return 'The game server did not accept that request. Try again.';
@@ -355,13 +364,37 @@
       });
     });
   }
-  /** Create account, step 4: the account, with the held proof. */
+  /** Create account, the last step: the account, with the held proof -- or, v1.9 (owner 2026-11-27), with no proof
+   *  (`proof` null or absent): the Player Name and password alone make an account with no Authorization Wallet. A
+   *  session is started first when the page has none (no Keplr step started one). */
   function finishCreate(S, input) {
     var problem = nameProblem(input.name) || passwordProblem(input.password);
     if (problem) return Promise.reject(problem);
-    if (expired(input.proof)) return Promise.reject(local('Signature expired', 'expired'));
-    var p = input.proof;
-    return S.auth('create', { name: String(input.name).trim(), password: input.password, operation: p.operation, pubKey: p.pubKey, signature: p.signature });
+    var p = input.proof || null;
+    if (p !== null && expired(p)) return Promise.reject(local('Signature expired', 'expired'));
+    var body = { name: String(input.name).trim(), password: input.password };
+    if (p !== null) { body.operation = p.operation; body.pubKey = p.pubKey; body.signature = p.signature; }
+    return (p !== null ? Promise.resolve() : start(S)).then(function () { return S.auth('create', body); });
+  }
+
+  /** v1.9 "Add wallet" (signed in, after "Confirm it's you"): connect -- Keplr is on the wallet to add; the ADD text
+   *  (this site, this account, that wallet as signer and Authorization Wallet, replacing none) is checked, signed and
+   *  sent. Resolves {wallet, answer}. `step`: "keplr", "wallet" ({wallet}), "sign", "send". */
+  function addWallet(S, G, input, step) {
+    step = step || function () {};
+    step('keplr');
+    return keplrCall(G.connect()).then(function (w) {
+      step('wallet', { wallet: w.address });
+      return S.auth('wallet-add-challenge', { newWallet: w.address }).then(function (minted) {
+        var text = texts(minted)[0] && texts(minted)[0].text;
+        checked(text, { purpose: 'ADD', site: site(), account: input.account, signer: w.address, authorizationWallet: w.address, replaces: null, now: Date.now() });
+        step('sign', { account: input.account, wallet: w.address });
+        return keplrCall(G.signArbitrary(w.address, text)).then(function (signed) {
+          step('send');
+          return S.auth('wallet-add', { operation: minted.operation, pubKey: signed.pubKey, signature: signed.signature }).then(function (r) { return { wallet: w.address, answer: r }; });
+        });
+      });
+    });
   }
 
   /** Reset password, step 1 (signed out): connect; the RECOVER text for this wallet -- naming no account -- is checked
@@ -504,7 +537,7 @@
     passwordProblem: passwordProblem, nameProblem: nameProblem, nameCheck: nameCheck, expired: expired, short: short,
     signIn: signIn, signInWithKeplr: signInWithKeplr, authorizeCreate: authorizeCreate, finishCreate: finishCreate,
     authorizeReset: authorizeReset, finishReset: finishReset, changePassword: changePassword, authorizeChange: authorizeChange, finishChange: finishChange,
-    approveRelease: approveRelease, acceptWallet: acceptWallet, confirm: confirm, signOutOthers: signOutOthers, signOut: signOut, confirmPanel: confirmPanel,
+    approveRelease: approveRelease, acceptWallet: acceptWallet, addWallet: addWallet, confirm: confirm, signOutOthers: signOutOthers, signOut: signOut, confirmPanel: confirmPanel,
     canonicalAction: canonicalAction, actionDigest: actionDigest, confirmStaffAction: confirmStaffAction, approveStaffAction: approveStaffAction, staffApprovalSentence: staffApprovalSentence,
     PASSWORD_MIN: PASSWORD_MIN, NAME_MAX: NAME_MAX
   };

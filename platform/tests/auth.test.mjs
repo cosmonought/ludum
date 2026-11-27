@@ -379,8 +379,13 @@ test("the account pages: the §2.4 CSP first, no third-party script, the forms' 
   assert.ok(page.includes("This is the name displayed on your profile, at game tables, and to other players. "), "Player Name note");
   assert.ok(page.includes("Your Player Name cannot be changed by you after registration.") && page.includes(" Ludum staff may change it when necessary."), "v1.7: players can't change it; staff may");
   assert.ok(page.includes("That name isn’t available. Choose another."), "v1.7: a reserved former name, never whose it was");
-  assert.ok(page.includes("Used to authorize a new wallet or as an alternative way to sign in."));
-  assert.ok(page.includes("Future sign-ins only require your authorized Keplr wallet and a verification signature."));
+  /* v1.9 (owner, 2026-11-27): an account is the Player Name and a password; Keplr is optional -- and the page says what
+     going without a wallet costs. */
+  assert.ok(page.includes("Signs you in with your Player Name, and authorizes adding or changing a wallet."));
+  assert.ok(page.includes("Keplr wallet (optional)"), "step 3 is optional");
+  assert.ok(page.includes("Without a wallet, a forgotten password can’t be reset. You can add one later from Account."), "the cost of no wallet, said before creating");
+  assert.ok(page.includes("Only an account with a Keplr wallet can reset its password here."), "Reset password says who can");
+  assert.ok(!page.includes("Future sign-ins only require your authorized Keplr wallet"), "the v1.6 Keplr-only promise is gone");
   assert.ok(page.includes("Your account isn’t created yet: finish with step 4."), "signing is not creating");
   /* `autocomplete: 'username'` is the approved markup for the Player Name field (password managers key on it). */
   assert.doesNotMatch(page.replace(/autocomplete: 'username'/g, ""), /[Uu]sername|change it once|recover it if you forget/, "no separate username, no one change, no recovery promise");
@@ -524,3 +529,75 @@ test("v1.7 staff approval: Keplr on the account's Authorization Wallet; the text
   assert.match(A.staffApprovalSentence({ error: "confirmation-required", detail: "used" }, k), /didn’t check out .* Nothing was changed\. Approve again\./);
   assert.match(A.staffApprovalSentence({ message: "x" }, {}), /Keplr isn’t in this browser/);
 }));
+
+/* ---------------- v1.9 (1830Juno §23, owner 2026-11-27): an account is a Player Name and a password; Keplr is optional ---------------- */
+/* Produced by Play's own `profileAuthorizationText` (1830Juno frontend/src/utils/profileAuthorizationV1.ts), byte for byte. */
+const ADD_TEXT = "18COSMOS/PROFILE-AUTHORIZATION/v1\nProject 18XX: make this wallet the Authorization Wallet of this account.\nThis is not a transaction: it moves no funds and grants no permission to spend.\nPurpose: ADD\nSite: https://ludum.netadao.org\nAccount: Ann Player\nAuthorization wallet: juno1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\nReplaces: none\nSigner: juno1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\nOperation: 88888888888888888888888888888888\nNonce: 88888888888888888888888888888888\nExpires: 2026-10-10T12:00:00.000Z";
+
+test("v1.9 Create account without a wallet: a session is started, then ONLY the Player Name and password are sent; with a held proof, exactly as before", at(async () => {
+  const A = load(["auth.js"]).window.LudumAuth;
+  const S = fakeSession({ start: {}, create: { ok: true, profile: { name: "Ann Player" } } });
+  await A.finishCreate(S, { name: " Ann Player ", password: "correct horse battery", proof: null });
+  eq(S.calls, [["start", {}], ["create", { name: "Ann Player", password: "correct horse battery" }]]);
+  const T = fakeSession({ create: { ok: true } });
+  await A.finishCreate(T, { name: "Ann Player", password: "correct horse battery" });
+  eq(T.calls.map((c) => c[0]), ["start", "create"], "no proof given at all: the same");
+  const W = fakeSession({ create: { ok: true } });
+  const proof = { operation: "66666666666666666666666666666666", pubKey: "PK", signature: "SIG", wallet: WALLET, account: "Ann Player", expiresAt: BEFORE + 60_000 };
+  await A.finishCreate(W, { name: "Ann Player", password: "correct horse battery", proof });
+  eq(W.calls, [["create", { name: "Ann Player", password: "correct horse battery", operation: proof.operation, pubKey: "PK", signature: "SIG" }]], "the proof's own session: no new start");
+  await assert.rejects(A.finishCreate(fakeSession({}), { name: "Ann Player", password: "short", proof: null }), (e) => e.error === "bad-password");
+}));
+
+test("v1.9 Add wallet: the ADD text (this site, this account, the wallet Keplr is on, replacing none) is checked BEFORE Keplr signs; then the signature is sent", at(async () => {
+  const A = load(["auth.js"]).window.LudumAuth;
+  eq(A.checkAuthorization(ADD_TEXT, { purpose: "ADD", site: SITE, account: "Ann Player", signer: OTHER, authorizationWallet: OTHER, replaces: null, now: BEFORE }), null);
+  const S = fakeSession({ "wallet-add-challenge": { operation: "88888888888888888888888888888888", texts: [{ purpose: "ADD", text: ADD_TEXT }] }, "wallet-add": { ok: true, authorizationWallet: { address: OTHER, since: BEFORE } } });
+  const keplr = fakeKeplr(OTHER);
+  const stages = [];
+  const done = await A.addWallet(S, keplr, { account: "Ann Player" }, (stage) => stages.push(stage));
+  eq(stages, ["keplr", "wallet", "sign", "send"]);
+  eq(S.calls, [["wallet-add-challenge", { newWallet: OTHER }], ["wallet-add", { operation: "88888888888888888888888888888888", pubKey: "PK", signature: "SIG" }]]);
+  eq(keplr.signed, [[OTHER, ADD_TEXT]]);
+  eq(done.wallet, OTHER);
+  /* Nothing is signed for another account, another wallet than Keplr's, another site, another action, or a text that replaces one. */
+  const refusals = [
+    ["another account", ADD_TEXT.replace("Account: Ann Player", "Account: Mallory"), /another account/],
+    ["another site", ADD_TEXT.replace("Site: https://ludum.netadao.org", "Site: https://evil.example"), /another site/],
+    ["another action", CREATE_NAME_TEXT, /different account action/],
+    ["a replacement", ADD_TEXT.replace("Replaces: none", "Replaces: " + WALLET), /expected form/],
+  ];
+  for (const [label, text, why] of refusals) {
+    const k = fakeKeplr(OTHER);
+    const R = fakeSession({ "wallet-add-challenge": { operation: "88888888888888888888888888888888", texts: [{ text }] } });
+    await assert.rejects(A.addWallet(R, k, { account: "Ann Player" }), (e) => e.local === true && why.test(e.message), label);
+    eq(k.signed, [], label + ": nothing signed");
+    eq(R.calls.map((c) => c[0]), ["wallet-add-challenge"], label + ": nothing sent after the refusal");
+  }
+  /* Keplr on another wallet than the text names (the server minted for the wallet the page named): refused. */
+  const k2 = fakeKeplr(WALLET);
+  await assert.rejects(A.addWallet(fakeSession({ "wallet-add-challenge": { operation: "88888888888888888888888888888888", texts: [{ text: ADD_TEXT }] } }), k2, { account: "Ann Player" }), (e) => e.local === true);
+  eq(k2.signed, []);
+  assert.equal(A.sentence({ error: "has-authorization-wallet" }, "wallet"), "This account already has an Authorization Wallet. To use another one, change it instead.");
+}));
+
+test("v1.9 LudumSession.auth reaches the two Add wallet actions", async () => {
+  const calls = [];
+  const window = { location: { pathname: "/me/account/", assign() {} }, fetch: (url, init) => { calls.push({ url, init }); return Promise.resolve({ status: 200, json: () => Promise.resolve({ ok: true }) }); } };
+  vm.runInNewContext(readFileSync(resolve(JS, "session.js"), "utf8"), { window, Promise, JSON, Object, Error, encodeURIComponent, decodeURIComponent, String, isFinite });
+  for (const action of ["wallet-add-challenge", "wallet-add"]) await window.LudumSession.auth(action, {});
+  eq(calls.map((c) => c.url.replace("https://play.netadao.org/gs/api/ludum/v1/", "")), ["auth/wallet-add-challenge", "auth/wallet-add"]);
+});
+
+test("v1.9 the account pages: the password first on Sign in; the wallet optional on Create account; the cost of no wallet said", () => {
+  const page = readFileSync(resolve(JS, "auth-page.js"), "utf8");
+  const signIn = page.slice(page.indexOf("function signIn("), page.indexOf("function alreadyIn("));
+  assert.ok(signIn.indexOf("main: [el('div', { class: 'ld-alt' }, [panel]), band]") !== -1, "the Player Name and password, then the Keplr band");
+  assert.doesNotMatch(signIn, /ld-alt__toggle|aria-expanded/, "the password is not a press away any more");
+  const signUp = page.slice(page.indexOf("function signUp("), page.indexOf("function recover("));
+  assert.match(signUp, /var proof = authorized\(\) \? state\.proof : null;/, "Create account sends a proof only when the wallet was authorized");
+  assert.doesNotMatch(signUp, /Authorize your wallet first/, "no wallet is required to create");
+  assert.match(signUp, /None yet — add one from Account/);
+  assert.match(read("me/sign-up/index.html"), /A Keplr wallet is optional\./);
+  assert.doesNotMatch(read("me/sign-up/index.html"), /needs JavaScript and Keplr/);
+});
