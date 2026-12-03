@@ -153,10 +153,14 @@
      since the Game column beside it already says Project 18XX; `levelPlayingField` keeps its label for its past games.
      Another game: its own name. */
   var EDITIONS = { standard: '18xx', plus: '18xx+', levelPlayingField: '18xx+: LPF', multipolarAmerica: 'A Divided Frontier' };
+  var TITLES = { 'a-dividend-frontier': 'A Dividend Frontier', 'a-divided-frontier': 'A Divided Frontier' };
   /** The game a table played, from the server's recorded game ({key, name, edition}); "Project 18XX" for an older
    *  server that does not send it. Never read from a label. */
   function gameName(game) {
     if (!game || typeof game !== 'object') return 'Project 18XX';
+    /* 1830Juno PLAY LANDING V23: a Frontier table names its title (read from its own rules), since both titles share the
+       edition `multipolarAmerica`. An older server sends no title: the edition's name, as before. */
+    if (game.key === 'project-18xx' && Object.prototype.hasOwnProperty.call(TITLES, game.title)) return TITLES[game.title];
     if (game.key === 'project-18xx' && Object.prototype.hasOwnProperty.call(EDITIONS, game.edition)) return EDITIONS[game.edition];
     return typeof game.name === 'string' && game.name ? game.name : 'Project 18XX';
   }

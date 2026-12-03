@@ -31,10 +31,14 @@
   var count = function (n) { return typeof n === 'number' && isFinite(n) ? n : null; };
   var valueOf = function (f) { return f && typeof f.value === 'number' && isFinite(f.value) ? f.value : null; };
 
+  /** One game's Skill Rating as the pass reads it. 1830Juno PLAY LANDING V23 (handoff Version 28, 2026-12-03): no rated game
+   *  yet is "Unrated" (`unrated`), never the starting 1,500; one to four is the value, Provisional; five or more,
+   *  established. Play's ticket prints 1500* (linking here) for a player's first zero to four completed games of the
+   *  title, and from the fifth the value this plate shows. */
   function rating(domain, name, f) {
     var games = f && typeof f.games === 'number' ? f.games : 0;
     var established = f && f.state === 'established';
-    return { domain: String(domain || ''), name: String(name || ''), value: valueOf(f), established: established, games: games, needed: established ? 0 : (f && typeof f.needed === 'number' ? f.needed : ESTABLISHED_AT) };
+    return { domain: String(domain || ''), name: String(name || ''), value: valueOf(f), established: established, unrated: !established && games === 0, games: games, needed: established ? 0 : (f && typeof f.needed === 'number' ? f.needed : ESTABLISHED_AT) };
   }
 
   /** The public `player` answer as the pass reads it. */
@@ -76,10 +80,14 @@
     return n <= 10 ? '' : n <= 18 ? 'm' : 's';
   }
 
-  /** A game's plate: its own field (Project 18XX: gold on its warm black, the default) and its name's lockup. */
+  /** A game's plate: its own field (Project 18XX: gold on its warm black, the default) and its name's lockup. The two
+   *  Frontier titles (1830Juno PLAY LANDING V23: one Skill Rating per title) share Project 18XX's field; each name
+   *  carries its wordmark's colours -- FRONTIER in gold, DIVIDEND in emerald. */
   function plateOf(domain, name) {
     if (domain === 'steel-meridian') return { modifier: 'ld-plate--sm', lockup: ['Steel Mer', ['b', 'i'], 'dian'] };
     if (domain === '20-cosmos') return { modifier: 'ld-plate--c20', lockup: [['b', '20'], ' Cosmos'] };
+    if (domain === 'a-dividend-frontier') return { modifier: '', lockup: ['A ', ['em', 'Dividend'], ' ', ['b', 'Frontier']] };
+    if (domain === 'a-divided-frontier') return { modifier: '', lockup: ['A Divided ', ['b', 'Frontier']] };
     if (domain === 'project-18xx') return { modifier: '', lockup: ['Project ', ['b', '18XX']] };
     return { modifier: '', lockup: [String(name || domain)] };
   }
@@ -111,6 +119,19 @@
   function plate(r) {
     var p = plateOf(r.domain, r.name);
     var state;
+    if (r.unrated) {
+      /* No rated game in this title yet: "Unrated" where the number goes, and five open holes -- never 1,500. */
+      var open = [];
+      for (var u = 0; u < ESTABLISHED_AT; u += 1) open.push(el('i'));
+      return el('div', { class: 'ld-plate is-unrated' + (p.modifier ? ' ' + p.modifier : '') }, [
+        el('dt', { class: 'ld-plate__head' }, [el('span', { class: 'ld-plate__label', text: 'Skill Rating' }), el('span', { class: 'ld-plate__game' }, lockupNodes(p.lockup))]),
+        el('dd', { class: 'ld-plate__num' }, [el('span', { class: 'ld-plate__unrated', text: 'Unrated' })]),
+        el('dd', { class: 'ld-plate__state' }, [el('span', { class: 'ld-plate__count' }, [
+          el('span', { class: 'ld-punches', 'aria-hidden': 'true' }, open),
+          el('span', null, ['0 of ' + ESTABLISHED_AT, el('span', { class: 'ld-plate__unit', text: ' rated games' })])
+        ])])
+      ]);
+    }
     if (r.established) {
       state = [el('span', { class: 'ld-plate__word', text: 'Established' }), el('span', { class: 'ld-plate__count' }, [el('span', null, [String(r.games), el('span', { class: 'ld-plate__unit', text: ' rated games' })])])];
     } else {
@@ -152,7 +173,7 @@
         plates.length
           ? el('dl', { class: 'ld-plates' + (layout ? ' ld-plates--' + layout : '') }, plates.map(plate))
           : el('dl', { class: 'ld-plates' }, [el('div', { class: 'ld-plate' }, [
-              el('dt', { class: 'ld-plate__head' }, [el('span', { class: 'ld-plate__label', text: 'Skill Rating' }), el('span', { class: 'ld-plate__game' }, lockupNodes(plateOf('project-18xx').lockup))]),
+              el('dt', { class: 'ld-plate__head' }, [el('span', { class: 'ld-plate__label', text: 'Skill Rating' })]),
               el('dd', { class: 'ld-plate__num', text: '—' }), el('dd', { class: 'ld-plate__state' }, [el('span', { class: 'ld-plate__word', text: f ? '' : 'Reading' })])
             ])]),
         el('dl', { class: 'ld-perf' }, [
@@ -167,7 +188,7 @@
 
   var COUNTED = [
     ['Credits', 'Credits held now, including any staked at tables still in play.'],
-    ['Skill Rating', 'One per game, starting at 1,500. Provisional until five rated games in that game; each one punches a hole.'],
+    ['Skill Rating', 'One per game, starting at 1,500; A Dividend Frontier and A Divided Frontier are rated apart. Unrated until a first rated game in that game, then Provisional until five rated games in that game; each one punches a hole.'],
     ['Lifetime Earnings', 'Payouts minus wagers, over settled games. Never shown below 0.'],
     ['Activity Rank', 'Place among all players by games played; ties share a place. It measures activity, not skill.'],
     ['Games Played', 'Games played to the end, and games the table clock ended after a player ran out of time. Cancelled games, games every player agreed to annul and games still in play do not count.'],

@@ -61,6 +61,9 @@ test("v1.3 formatting: credits, ratings, rating changes, the game's name from it
   /* M3: A Divided Frontier is named by its compact form, never by its working name; an edition this page does not know yet
      is the server's name for the game. */
   assert.equal(R.gameName(game("someLaterEdition")), "Project 18XX");
+  /* 1830Juno PLAY LANDING V23: both titles share the edition; the server's `title` names the one played. */
+  eq([R.gameName({ ...game("multipolarAmerica"), title: "a-dividend-frontier" }), R.gameName({ ...game("multipolarAmerica"), title: "a-divided-frontier" }), R.gameName({ ...game("multipolarAmerica"), title: "elsewhere" })],
+    ["A Dividend Frontier", "A Divided Frontier", "A Divided Frontier"]);
   /* Owner policy 2026-10-22: no figure is private until a game count, so there is no "Private · n of 5" state to say. */
   assert.equal(R.publicState, undefined);
   const fact = (value) => ({ value, provenance: "server-recorded" });
@@ -72,6 +75,40 @@ test("v1.3 formatting: credits, ratings, rating changes, the game's name from it
     R.outcomeOf({ credits: null, table: fact("active") }).text,
     R.outcomeOf({ credits: null, history: fact("cancelled"), table: fact("archived") }).text,
   ], ["Voided", "Forfeited", "Won by forfeit", "Completed", "In play", "Cancelled"], "a clock-ended credit game is never shown as still in play");
+});
+
+test("1830Juno PLAY LANDING V23: a title's plate says Unrated, value + Provisional, or the established value", () => {
+  class N {
+    constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.className = ""; this._text = null; }
+    get firstChild() { return this.children[0] || null; }
+    appendChild(c) { this.children.push(c); return c; }
+    setAttribute(k, v) { this.attributes[k] = String(v); }
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; }
+    set textContent(v) { this.children = []; this._text = String(v); }
+    get textContent() { return (this._text ?? "") + this.children.map((c) => c.textContent).join(""); }
+    set innerHTML(_) { this.children = []; }
+  }
+  const document = { createElement: (tag) => new N(tag), createTextNode: (v) => ({ textContent: String(v) }) };
+  const context = vm.createContext({ window: {}, document, Date, JSON, Object, Array, String, Number, Math, Intl, isFinite, globalThis: undefined });
+  context.globalThis = context;
+  vm.runInContext(readFileSync(resolve(JS, "pass.js"), "utf8"), context, { filename: "pass.js" });
+  const L = context.window.LudumPass || context.LudumPass;
+  const find = (node, token) => {
+    if (node && typeof node.className === "string" && node.className.split(" ").includes(token)) return node;
+    for (const child of (node && node.children) || []) { const hit = find(child, token); if (hit) return hit; }
+    return null;
+  };
+  const figure = (games, state, value) => ({ domain: "a-divided-frontier", name: "A Divided Frontier", rating: value, games, established: state === "established", public: state === "established" ? { state, value, games } : { state, value, games, needed: 5 } });
+  const plateText = (r) => {
+    const f = L.figuresOfProfile({ publicCredits: { state: "established", value: 500, games: 0 }, publicLifetimeEarnings: { state: "established", value: 0, games: 0 }, ratings: [r] }, { account: { name: "Edith" } });
+    return find(L.pass(f), "ld-plate").textContent;
+  };
+  const unrated = plateText(figure(0, "provisional", 1500));
+  assert.equal(unrated, "Skill RatingA Divided FrontierUnrated0 of 5 rated games");
+  assert.doesNotMatch(unrated, /1,500|Provisional/, "never the starting 1,500");
+  assert.equal(plateText(figure(3, "provisional", 1538)), "Skill RatingA Divided Frontier1,538Provisional3 of 5 rated games");
+  assert.equal(plateText(figure(7, "established", 1538)), "Skill RatingA Divided Frontier1,538Established7 rated games");
+  assert.equal(plateText({ ...figure(0, "provisional", 1500), domain: "a-dividend-frontier", name: "A Dividend Frontier" }), "Skill RatingA Dividend FrontierUnrated0 of 5 rated games");
 });
 
 test("profile tabs: Moderation only for a Play reviewer, Disputes only for a DAO member or the Appeals team (or while on it) -- never merged, never counted", () => {
@@ -353,7 +390,7 @@ test("v1.5/v1.6 the pass: every figure from the first day; a Skill Rating Provis
   const rating = (domain, state, value, games) => ({ domain, name: domain, rating: state === "established" ? { state, value, games } : { state, value, games, needed: 5 } });
   /* A first-day account: every figure shown at once; no rank yet. */
   const fresh = L.figuresOfPlayer({ name: "Ann", memberSince: "2026-10", completedGames: 0, uniqueOpponents: 0, activityRank: null, credits: { state: "established", value: 500, games: 0 }, lifetimeEarnings: { state: "established", value: 0, games: 0 }, ratings: [rating("project-18xx", "provisional", 1500, 0)] });
-  eq(fresh, { name: "Ann", credits: 500, earnings: 0, rank: null, completed: 0, opponents: 0, memberSince: "2026-10", ratings: [{ domain: "project-18xx", name: "project-18xx", value: 1500, established: false, games: 0, needed: 5 }] });
+  eq(fresh, { name: "Ann", credits: 500, earnings: 0, rank: null, completed: 0, opponents: 0, memberSince: "2026-10", ratings: [{ domain: "project-18xx", name: "project-18xx", value: 1500, established: false, unrated: true, games: 0, needed: 5 }] });
   /* Four rated games: still provisional; the fifth establishes it -- each game its own rating. */
   const four = L.figuresOfPlayer({ name: "Bo", activityRank: { rank: 12, of: 40 }, completedGames: 4, credits: { state: "established", value: 1340, games: 4 }, lifetimeEarnings: { state: "established", value: 52, games: 4 }, ratings: [rating("project-18xx", "provisional", 1523.4, 4)] });
   eq([four.rank, four.ratings[0].established, four.ratings[0].games], [{ rank: 12, of: 40 }, false, 4]);
@@ -373,6 +410,17 @@ test("v1.5/v1.6 the pass: every figure from the first day; a Skill Rating Provis
   eq(L.plateOf("steel-meridian").modifier, "ld-plate--sm");
   eq(L.plateOf("20-cosmos").modifier, "ld-plate--c20");
   eq(L.plateOf("project-18xx").lockup, ["Project ", ["b", "18XX"]]);
+  /* 1830Juno PLAY LANDING V23: one plate per Frontier title, each in its own name, in three states -- Unrated (no rated
+     game: never the starting 1,500), Provisional (one to four), established (five or more). Play's ticket prints 1500*
+     for the first zero to four completed games of a title and this plate's value from the fifth. */
+  eq(L.plateOf("a-dividend-frontier").lockup, ["A ", ["em", "Dividend"], " ", ["b", "Frontier"]]);
+  eq(L.plateOf("a-divided-frontier").lockup, ["A Divided ", ["b", "Frontier"]]);
+  const titles = L.figuresOfProfile({ publicCredits: { state: "established", value: 500, games: 0 }, publicLifetimeEarnings: { state: "established", value: 0, games: 0 },
+    ratings: [
+      { domain: "a-dividend-frontier", name: "A Dividend Frontier", rating: 1500, games: 0, established: false, public: { state: "provisional", value: 1500, games: 0, needed: 5 } },
+      { domain: "a-divided-frontier", name: "A Divided Frontier", rating: 1538, games: 3, established: false, public: { state: "provisional", value: 1538, games: 3, needed: 5 } },
+    ] }, { account: { name: "Edith" } });
+  eq(titles.ratings.map((r) => [r.domain, r.unrated, r.established, r.value]), [["a-dividend-frontier", true, false, 1500], ["a-divided-frontier", false, false, 1538]]);
   const seven = [1, 9, 3, 9, 2, 0, 5].map((games, i) => ({ domain: "g" + i, games }));
   eq(L.platesOrder(seven).map((r) => r.domain), ["g1", "g3", "g6", "g2", "g4", "g0"], "the six most played; ties keep the server's order");
   /* The directory: the search, the count line, the marked match at the start of a word only. */

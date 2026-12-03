@@ -72,6 +72,10 @@
 .ld-plate__label { font: 500 15px/18px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--pl-label); }
 .ld-plate__game { font: 400 28px/.9 var(--font-display); text-transform: uppercase; letter-spacing: .01em; color: var(--pl-ink); }
 .ld-plate__game b { font-weight: 400; color: var(--pl-accent); }
+/* A Dividend Frontier's DIVIDEND, in its wordmark's emerald (1830Juno PLAY LANDING V23). */
+.ld-plate__game em { font-style: normal; color: #34D399; }
+/* No rated game in the title yet: "Unrated" where the number goes, at half its size, dimmed (never the starting 1,500). */
+.ld-plate__unrated { font-size: .5em; letter-spacing: .02em; text-transform: uppercase; color: var(--pl-dim); }
 /* Restrained: one flat gold, no gradient, no frame. */
 .ld-plate__num { margin: 0; font: 400 120px/.84 var(--font-display); letter-spacing: -.005em; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--pl-figure); }
 .ld-plate__state { display: grid; justify-items: start; gap: 10px; margin: 0; font: 400 19px/26px var(--font-mono); color: var(--pl-dim); }
